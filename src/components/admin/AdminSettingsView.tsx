@@ -1,22 +1,17 @@
-import { FormEvent, useState } from 'react';
-import { Code2, RotateCcw, Save } from 'lucide-react';
+import { FormEvent, useEffect, useState } from 'react';
+import { RotateCcw, Save } from 'lucide-react';
 import { ConfigSistema, PlantillasWhatsApp } from '../../types';
-import {
-  CODIGO_GS_SOURCE,
-  JSON_CONTRACT_ACTIONS,
-  SHEETS_SCHEMA_SPEC,
-} from '../../data/googleAppsScript';
 import {
   buildMagicLink,
   formatAccessCode,
   normalizePrefix,
   renderWhatsAppTemplate,
 } from '../../utils/accessCode';
-import { CopyButton } from '../CopyButton';
 
 interface AdminSettingsViewProps {
   config: ConfigSistema;
   isSaasMode?: boolean;
+  tenantSlug?: string;
   allowCodeLength8?: boolean;
   allowCustomWhatsAppTemplates?: boolean;
   onOpenBilling?: () => void;
@@ -46,6 +41,7 @@ const TEMPLATE_TABS: Array<{ key: keyof PlantillasWhatsApp; label: string }> = [
 export function AdminSettingsView({
   config,
   isSaasMode = false,
+  tenantSlug,
   allowCodeLength8 = true,
   allowCustomWhatsAppTemplates = true,
   onOpenBilling,
@@ -54,9 +50,12 @@ export function AdminSettingsView({
 }: AdminSettingsViewProps) {
   const [draft, setDraft] = useState<ConfigSistema>(config);
   const [activeTemplate, setActiveTemplate] = useState<keyof PlantillasWhatsApp>('confirmacion');
-  const [activeDocsTab, setActiveDocsTab] = useState<'contrato' | 'hojas' | 'script'>('contrato');
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDraft(config);
+  }, [config]);
 
   const previewCode = formatAccessCode(
     normalizePrefix(draft.prefijo_codigo),
@@ -70,11 +69,11 @@ export function AdminSettingsView({
       negocio: draft.nombre_negocio,
       servicio: 'Laminado de Cejas + Diseño Orgánico',
       especialista: 'Valeria Soto',
-      fecha: 'lunes, 28 de diciembre',
+      fecha: 'Lunes, 28 de diciembre',
       hora: '11:00',
       codigo_cita: 'C-4829',
       codigo_acceso: previewCode,
-      enlace_mis_reservas: buildMagicLink(previewCode),
+      enlace_mis_reservas: buildMagicLink(previewCode, undefined, tenantSlug),
     }
   );
 
@@ -106,7 +105,7 @@ export function AdminSettingsView({
             Ajustes y Sistema
           </h1>
           <p className="text-sm text-zinc-500 mt-0.5">
-            Configura códigos de acceso de cliente, privacidad, plantillas de WhatsApp y conexión Google Sheets.
+            Configura los datos de tu estudio, códigos de acceso de cliente, privacidad y plantillas de WhatsApp.
           </p>
         </div>
         {savedNotice && (
@@ -341,11 +340,16 @@ export function AdminSettingsView({
           </div>
         </section>
 
-        {/* Section 3: Business Profile & Backend Mode */}
+        {/* Section 3: Business Profile */}
         <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
-          <h2 className="font-display text-lg font-semibold text-zinc-950">
-            Datos del estudio y modo de persistencia
-          </h2>
+          <div>
+            <h2 className="font-display text-lg font-semibold text-zinc-950">
+              Perfil del negocio
+            </h2>
+            <p className="text-xs text-zinc-500 mt-0.5">
+              Estos datos se muestran en tu portal público de reservas, invitaciones de calendario y mensajes de WhatsApp.
+            </p>
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
@@ -357,7 +361,7 @@ export function AdminSettingsView({
                 type="text"
                 value={draft.nombre_negocio}
                 onChange={(e) => setDraft({ ...draft, nombre_negocio: e.target.value })}
-                className="w-full px-3.5 py-2 text-sm rounded-lg border border-zinc-300"
+                className="w-full px-3.5 py-2 text-sm rounded-lg border border-zinc-300 focus:outline-none focus:border-[#7C2D4F]"
               />
             </div>
             <div>
@@ -367,9 +371,10 @@ export function AdminSettingsView({
               <input
                 id="cfg-whatsapp"
                 type="text"
+                inputMode="tel"
                 value={draft.whatsapp_negocio}
                 onChange={(e) => setDraft({ ...draft, whatsapp_negocio: e.target.value })}
-                className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-zinc-300"
+                className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-zinc-300 focus:outline-none focus:border-[#7C2D4F]"
               />
             </div>
             <div>
@@ -381,73 +386,39 @@ export function AdminSettingsView({
                 type="text"
                 value={draft.direccion}
                 onChange={(e) => setDraft({ ...draft, direccion: e.target.value })}
-                className="w-full px-3.5 py-2 text-sm rounded-lg border border-zinc-300"
+                className="w-full px-3.5 py-2 text-sm rounded-lg border border-zinc-300 focus:outline-none focus:border-[#7C2D4F]"
               />
             </div>
             <div>
-              <label htmlFor="cfg-pin" className="block text-xs font-medium text-zinc-700 mb-1">
-                PIN de administrador (protege acciones admin en Sheets)
+              <label htmlFor="cfg-horario" className="block text-xs font-medium text-zinc-700 mb-1">
+                Horario visible en el portal
               </label>
               <input
-                id="cfg-pin"
+                id="cfg-horario"
                 type="text"
-                value={draft.admin_pin}
-                onChange={(e) => setDraft({ ...draft, admin_pin: e.target.value })}
-                className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-zinc-300"
+                value={draft.horario_general}
+                onChange={(e) => setDraft({ ...draft, horario_general: e.target.value })}
+                placeholder="Lun – Sáb · 09:00 a 19:00"
+                className="w-full px-3.5 py-2 text-sm rounded-lg border border-zinc-300 focus:outline-none focus:border-[#7C2D4F]"
               />
             </div>
-          </div>
 
-          {!isSaasMode && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-zinc-100">
+            {!isSaasMode && (
               <div>
-                <span className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  Origen de datos
-                </span>
-                <div className="grid grid-cols-2 gap-2 p-1 bg-zinc-100 rounded-lg">
-                  <button
-                    type="button"
-                    onClick={() => setDraft({ ...draft, modo_backend: 'demo' })}
-                    className={`py-2 text-xs font-medium rounded-md cursor-pointer ${
-                      draft.modo_backend === 'demo'
-                        ? 'bg-white text-zinc-950 shadow-xs'
-                        : 'text-zinc-600'
-                    }`}
-                  >
-                    Modo Demo Local
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDraft({ ...draft, modo_backend: 'sheets' })}
-                    className={`py-2 text-xs font-medium rounded-md cursor-pointer ${
-                      draft.modo_backend === 'sheets'
-                        ? 'bg-white text-zinc-950 shadow-xs'
-                        : 'text-zinc-600'
-                    }`}
-                  >
-                    Google Sheets (codigo.gs)
-                  </button>
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="cfg-webhook"
-                  className="block text-xs font-medium text-zinc-700 mb-1.5"
-                >
-                  URL de implementación Web App de Apps Script
+                <label htmlFor="cfg-pin" className="block text-xs font-medium text-zinc-700 mb-1">
+                  PIN de acceso (Modo Demo Local)
                 </label>
                 <input
-                  id="cfg-webhook"
-                  type="url"
-                  value={draft.sheets_webhook_url}
-                  onChange={(e) => setDraft({ ...draft, sheets_webhook_url: e.target.value })}
-                  placeholder="https://script.google.com/macros/s/…/exec"
-                  className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-zinc-300"
+                  id="cfg-pin"
+                  type="text"
+                  inputMode="numeric"
+                  value={draft.admin_pin}
+                  onChange={(e) => setDraft({ ...draft, admin_pin: e.target.value })}
+                  className="w-full px-3.5 py-2 text-sm font-mono rounded-lg border border-zinc-300 focus:outline-none focus:border-[#7C2D4F]"
                 />
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-zinc-200">
             {!isSaasMode ? (
@@ -476,109 +447,6 @@ export function AdminSettingsView({
           </div>
         </section>
       </form>
-
-      {/* Section 4: Technical Note — JSON Contract, Sheets Schema & codigo.gs */}
-      <section className="bg-white border border-zinc-200 rounded-xl p-6 space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-start gap-2.5">
-            <Code2 className="w-5 h-5 text-[#7C2D4F] shrink-0 mt-0.5" aria-hidden="true" />
-            <div>
-              <h2 className="font-display text-lg font-semibold text-zinc-950">
-                Nota técnica: Contrato JSON, Hoja Clientes y codigo.gs
-              </h2>
-              <p className="text-xs text-zinc-500 mt-0.5">
-                Arquitectura segura en Google Sheets sin exposición de hojas completas en el navegador.
-              </p>
-            </div>
-          </div>
-
-          <div className="inline-flex items-center gap-1 p-1 bg-zinc-100 rounded-lg self-start">
-            {(
-              [
-                { id: 'contrato', label: 'Contrato JSON' },
-                { id: 'hojas', label: 'Hojas (7)' },
-                { id: 'script', label: 'codigo.gs' },
-              ] as const
-            ).map((tab) => (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setActiveDocsTab(tab.id)}
-                className={`px-3 py-1.5 text-xs font-medium rounded-md whitespace-nowrap shrink-0 cursor-pointer ${
-                  activeDocsTab === tab.id
-                    ? 'bg-white text-zinc-950 shadow-xs'
-                    : 'text-zinc-600 hover:text-zinc-950'
-                }`}
-              >
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {activeDocsTab === 'contrato' && (
-          <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-lg">
-            {JSON_CONTRACT_ACTIONS.map((item) => (
-              <div key={item.action} className="p-4 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-sm font-semibold text-[#7C2D4F]">
-                    {item.action}
-                  </span>
-                  <span className="text-xs text-zinc-500">{item.acceso}</span>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div>
-                    <p className="text-zinc-500 mb-1">Request (POST JSON)</p>
-                    <pre className="p-2.5 rounded-md bg-zinc-50 border border-zinc-200 overflow-x-auto font-mono text-[11px] text-zinc-800">
-                      {item.request}
-                    </pre>
-                  </div>
-                  <div>
-                    <p className="text-zinc-500 mb-1">Response</p>
-                    <pre className="p-2.5 rounded-md bg-zinc-50 border border-zinc-200 overflow-x-auto font-mono text-[11px] text-zinc-800">
-                      {item.response}
-                    </pre>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {activeDocsTab === 'hojas' && (
-          <div className="divide-y divide-zinc-200 border border-zinc-200 rounded-lg">
-            {SHEETS_SCHEMA_SPEC.map((spec) => (
-              <div key={spec.hoja} className="p-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="font-mono text-sm font-semibold text-zinc-950">{spec.hoja}</h3>
-                  <p className="text-xs text-zinc-500">{spec.descripcion}</p>
-                </div>
-                <p className="mt-2 font-mono text-xs text-zinc-700 leading-relaxed">
-                  {spec.columnas.join(' · ')}
-                </p>
-              </div>
-            ))}
-          </div>
-        )}
-
-        {activeDocsTab === 'script' && (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-zinc-600">
-                Incluye <span className="font-mono">loginPorCodigo</span> con{' '}
-                <span className="font-mono">CacheService</span>,{' '}
-                <span className="font-mono">crearReserva</span> con{' '}
-                <span className="font-mono">LockService</span> y protección por{' '}
-                <span className="font-mono">admin_pin</span>.
-              </p>
-              <CopyButton text={CODIGO_GS_SOURCE} label="Copiar codigo.gs" variant="default" />
-            </div>
-            <pre className="p-4 rounded-lg bg-zinc-950 text-zinc-100 font-mono text-xs overflow-x-auto max-h-96 leading-relaxed">
-              {CODIGO_GS_SOURCE}
-            </pre>
-          </div>
-        )}
-      </section>
     </div>
   );
 }

@@ -32,6 +32,7 @@ interface AdminClientesViewProps {
   reservas: Reserva[];
   historial: HistorialItem[];
   config: ConfigSistema;
+  tenantSlug?: string;
   initialOpenCode?: string | null;
   onClearInitialOpenCode?: () => void;
   onSaveNotes: (codigoAcceso: string, notas: string, activo: boolean) => Promise<void>;
@@ -45,6 +46,7 @@ export function AdminClientesView({
   reservas,
   historial,
   config,
+  tenantSlug,
   initialOpenCode,
   onClearInitialOpenCode,
   onSaveNotes,
@@ -142,7 +144,7 @@ export function AdminClientesView({
   };
 
   const buildWhatsAppForClient = (cliente: Cliente) => {
-    const magicLink = buildMagicLink(cliente.codigo_acceso);
+    const magicLink = buildMagicLink(cliente.codigo_acceso, undefined, tenantSlug);
     const msg = renderWhatsAppTemplate(config.plantillas_whatsapp.envio_codigo, {
       nombre: cliente.nombre,
       negocio: config.nombre_negocio,
@@ -159,7 +161,7 @@ export function AdminClientesView({
           Clientes
         </h1>
         <p className="text-sm text-zinc-500 mt-0.5">
-          Directorio vinculado a la hoja <span className="font-mono text-xs">Clientes</span> con códigos personales reutilizables.
+          Directorio de clientes con códigos personales reutilizables, notas internas e historial completo.
         </p>
       </div>
 
@@ -174,7 +176,7 @@ export function AdminClientesView({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar por nombre, código VB-… o teléfono"
+            placeholder={`Buscar por nombre, código ${config.prefijo_codigo}… o teléfono`}
             aria-label="Buscar clientes"
             className="w-full pl-10 pr-4 py-2 text-sm rounded-lg border border-zinc-300 bg-white focus:outline-none focus:border-[#7C2D4F]"
           />
@@ -337,7 +339,7 @@ export function AdminClientesView({
                   </p>
                 </div>
                 <CopyButton
-                  text={buildMagicLink(selectedClient.codigo_acceso)}
+                  text={buildMagicLink(selectedClient.codigo_acceso, undefined, tenantSlug)}
                   label="Copiar enlace directo"
                   copiedLabel="Enlace copiado"
                   variant="subtle"

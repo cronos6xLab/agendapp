@@ -300,7 +300,7 @@ export function BookingWizardView({
         {!bannerError ? (
           <img
             src={STUDIO_BANNER_SRC}
-            alt="Interior arquitectónico de Velvet Beauty Studio"
+            alt={`Interior de ${config.nombre_negocio}`}
             referrerPolicy="no-referrer"
             onError={() => setBannerError(true)}
             className="absolute inset-0 w-full h-full object-cover"
@@ -332,13 +332,13 @@ export function BookingWizardView({
         </div>
       </div>
 
-      {/* Stepper Indicator */}
+      {/* Stepper Indicator — compact labels on mobile 390px so it never overflows */}
       <div className="flex items-center justify-between border-b border-zinc-200 pb-4 mb-8">
-        <ol className="flex items-center gap-4 sm:gap-8 text-sm">
+        <ol className="flex items-center justify-between sm:justify-start w-full sm:w-auto gap-3 sm:gap-8 text-xs sm:text-sm">
           {[
-            { num: 1 as const, label: '01. Servicio y especialista' },
-            { num: 2 as const, label: '02. Fecha y horario' },
-            { num: 3 as const, label: '03. Resumen y confirmación' },
+            { num: 1 as const, short: '01. Servicio', full: '01. Servicio y especialista' },
+            { num: 2 as const, short: '02. Horario', full: '02. Fecha y horario' },
+            { num: 3 as const, short: '03. Confirmar', full: '03. Resumen y confirmación' },
           ].map((item) => {
             const isCurrent = step === item.num;
             const isPast = step > item.num;
@@ -358,7 +358,8 @@ export function BookingWizardView({
                         : 'text-zinc-400'
                   }`}
                 >
-                  {item.label}
+                  <span className="sm:hidden">{item.short}</span>
+                  <span className="hidden sm:inline">{item.full}</span>
                 </button>
               </li>
             );
@@ -366,8 +367,34 @@ export function BookingWizardView({
         </ol>
       </div>
 
+      {/* Empty catalog guard for newly created or paused studios */}
+      {step === 1 && (servicios.length === 0 || especialistas.length === 0) ? (
+        <div className="bg-white border border-zinc-200 rounded-xl p-8 sm:p-10 text-center max-w-xl mx-auto">
+          <h2 className="font-display text-xl font-semibold text-zinc-950">
+            Agenda temporalmente sin servicios disponibles
+          </h2>
+          <p className="mt-2 text-sm text-zinc-600">
+            {config.nombre_negocio} aún no tiene servicios o especialistas activos en línea. Escríbenos por WhatsApp para coordinar tu cita.
+          </p>
+          {config.whatsapp_negocio && (
+            <a
+              href={buildWhatsAppUrl(
+                config.whatsapp_negocio,
+                `Hola ${config.nombre_negocio}, me gustaría agendar una cita.`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
+            >
+              <MessageCircle className="w-4 h-4" aria-hidden="true" />
+              <span>Escribir por WhatsApp</span>
+            </a>
+          )}
+        </div>
+      ) : null}
+
       {/* STEP 1: Service & Specialist */}
-      {step === 1 && (
+      {step === 1 && servicios.length > 0 && especialistas.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           <div className="lg:col-span-8 space-y-4">
             <h2 className="font-display text-xl font-semibold text-zinc-950">
@@ -492,7 +519,7 @@ export function BookingWizardView({
                         setSelectedDate(iso);
                         setSelectedTime('');
                       }}
-                      className={`px-3.5 py-2 text-xs font-medium rounded-lg border capitalize transition-colors cursor-pointer ${
+                      className={`px-3.5 py-2 text-xs font-medium rounded-lg border transition-colors cursor-pointer ${
                         isSelected
                           ? 'bg-zinc-950 text-white border-zinc-950'
                           : 'bg-white text-zinc-700 border-zinc-200 hover:border-zinc-400'
@@ -596,7 +623,7 @@ export function BookingWizardView({
               </div>
               <div className="py-3 flex justify-between gap-4">
                 <dt className="text-zinc-500">Fecha</dt>
-                <dd className="font-medium text-zinc-950 capitalize">{formatDateES(selectedDate)}</dd>
+                <dd className="font-medium text-zinc-950">{formatDateES(selectedDate)}</dd>
               </div>
               <div className="py-3 flex justify-between gap-4">
                 <dt className="text-zinc-500">Horario</dt>

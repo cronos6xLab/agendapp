@@ -44,6 +44,7 @@ interface AdminAgendaViewProps {
   excepciones: Excepcion[];
   config: ConfigSistema;
   adminPin: string;
+  tenantSlug?: string;
   onCreateManualBooking: (payload: CrearReservaPayload) => Promise<CrearReservaResponse>;
   onUpdateStatus: (codigoCita: string, estado: EstadoReserva) => Promise<void>;
   onOpenClientProfile: (codigoAcceso: string) => void;
@@ -57,6 +58,7 @@ export function AdminAgendaView({
   excepciones,
   config,
   adminPin,
+  tenantSlug,
   onCreateManualBooking,
   onUpdateStatus,
   onOpenClientProfile,
@@ -149,6 +151,9 @@ export function AdminAgendaView({
   ).length;
 
   const openNewModal = () => {
+    const activeClientes = clientes.filter((c) => c.activo);
+    const activeServicios = servicios.filter((s) => s.activo);
+    const activeEspecialistas = especialistas.filter((e) => e.activo);
     setManualError(null);
     setCreatedManualResult(null);
     setHora('');
@@ -157,7 +162,14 @@ export function AdminAgendaView({
     setNewPhone('');
     setNewEmail('');
     setClientQuery('');
-    setSelectedClientCode(clientes.find((c) => c.activo)?.codigo_acceso || '');
+    setClientMode(activeClientes.length > 0 ? 'existente' : 'nuevo');
+    setSelectedClientCode(activeClientes[0]?.codigo_acceso || '');
+    if (!activeServicios.some((s) => s.id === serviceId)) {
+      setServiceId(activeServicios[0]?.id || '');
+    }
+    if (!activeEspecialistas.some((e) => e.id === specialistId)) {
+      setSpecialistId(activeEspecialistas[0]?.id || '');
+    }
     setShowNewModal(true);
   };
 
@@ -220,9 +232,12 @@ export function AdminAgendaView({
     setCreatedManualResult(res);
   };
 
-  const buildCodeWhatsAppForReserva = (res: Reserva) => {
-    const magicLink = buildMagicLink(res.codigo_acceso);
-    const msg = renderWhatsAppTemplate(config.plantillas_whatsapp.envio_codigo, {
+  const buildWhatsAppForReserva = (
+    res: Reserva,
+    templateKey: 'envio_codigo' | 'recordatorio'
+  ) => {
+    const magicLink = buildMagicLink(res.codigo_acceso, undefined, tenantSlug);
+    const msg = renderWhatsAppTemplate(config.plantillas_whatsapp[templateKey], {
       nombre: res.cliente_nombre,
       negocio: config.nombre_negocio,
       servicio: res.servicio_nombre,
@@ -297,7 +312,7 @@ export function AdminAgendaView({
             type="search"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar por cliente, código VB-…, folio C-… o servicio"
+            placeholder={`Buscar por cliente, código ${config.prefijo_codigo}…, folio C-… o servicio`}
             aria-label="Buscar reservas"
             className="w-full pl-10 pr-4 py-2 text-sm rounded-lg border border-zinc-300 bg-white focus:outline-none focus:border-[#7C2D4F]"
           />
@@ -368,7 +383,7 @@ export function AdminAgendaView({
                       {res.especialista_nombre}
                     </td>
                     <td className="py-3 px-4 whitespace-nowrap">
-                      <span className="text-zinc-900 capitalize">{formatDateES(res.fecha)}</span>
+                      <span className="text-zinc-900">{formatDateES(res.fecha)}</span>
                       <span className="text-zinc-400 mx-1.5">·</span>
                       <span className="font-mono text-xs font-medium text-zinc-900 tabular-nums">
                         {res.hora}
@@ -457,15 +472,24 @@ export function AdminAgendaView({
                   variant="default"
                 />
               </div>
-              <div className="mt-3 pt-3 border-t border-[#7C2D4F]/15">
+              <div className="mt-3 pt-3 border-t border-[#7C2D4F]/15 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <a
-                  href={buildCodeWhatsAppForReserva(selectedReserva)}
+                  href={buildWhatsAppForReserva(selectedReserva, 'envio_codigo')}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800 transition-colors"
                 >
-                  <MessageCircle className="w-3.5 h-3.5" aria-hidden="true" />
-                  <span>Enviar código de acceso por WhatsApp</span>
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Enviar código por WhatsApp</span>
+                </a>
+                <a
+                  href={buildWhatsAppForReserva(selectedReserva, 'recordatorio')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-lg border border-emerald-700/30 bg-white text-emerald-800 hover:bg-emerald-50 transition-colors"
+                >
+                  <MessageCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                  <span>Enviar recordatorio</span>
                 </a>
               </div>
             </div>
@@ -488,7 +512,7 @@ export function AdminAgendaView({
               </div>
               <div className="py-2.5 flex justify-between gap-4">
                 <dt className="text-zinc-500">Fecha y hora</dt>
-                <dd className="font-medium text-zinc-950 capitalize">
+                <dd className="font-medium text-zinc-950">
                   {formatDateES(selectedReserva.fecha)} ·{' '}
                   <span className="font-mono tabular-nums">{selectedReserva.hora}</span>
                 </dd>
@@ -600,7 +624,7 @@ export function AdminAgendaView({
                       variant="primary"
                     />
                     <a
-                      href={buildCodeWhatsAppForReserva(createdManualResult.reserva)}
+                      href={buildWhatsAppForReserva(createdManualResult.reserva, 'envio_codigo')}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium rounded-lg bg-emerald-700 text-white hover:bg-emerald-800"
@@ -663,7 +687,7 @@ export function AdminAgendaView({
                       type="search"
                       value={clientQuery}
                       onChange={(e) => setClientQuery(e.target.value)}
-                      placeholder="Filtrar por nombre, código VB-… o teléfono"
+                      placeholder={`Filtrar por nombre, código ${config.prefijo_codigo}… o teléfono`}
                       className="w-full px-3.5 py-2 text-sm rounded-lg border border-zinc-300 focus:outline-none focus:border-[#7C2D4F]"
                     />
                     <div className="max-h-36 overflow-y-auto border border-zinc-200 rounded-lg divide-y divide-zinc-100">

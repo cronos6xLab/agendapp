@@ -405,9 +405,7 @@ export function CanvasStudioShell({
             {publicTenantUrl ? (
               <CopyButton text={publicTenantUrl} label="Copiar enlace público" variant="default" />
             ) : (
-              <span className="hidden sm:inline text-xs text-zinc-500">
-                {activeWorkspace.config.modo_backend === 'sheets' ? 'Google Sheets' : 'Demo Local'}
-              </span>
+              <span className="hidden sm:inline text-xs text-zinc-500">Demo Local</span>
             )}
             <button
               type="button"
@@ -464,6 +462,7 @@ export function CanvasStudioShell({
               excepciones={activeWorkspace.excepciones}
               config={activeWorkspace.config}
               adminPin={adminPin || ''}
+              tenantSlug={saasTenant?.slug}
               onCreateManualBooking={onCreateManualBooking}
               onUpdateStatus={onUpdateStatus}
               onOpenClientProfile={(code) => {
@@ -479,6 +478,7 @@ export function CanvasStudioShell({
               reservas={activeWorkspace.reservas}
               historial={activeWorkspace.historial}
               config={activeWorkspace.config}
+              tenantSlug={saasTenant?.slug}
               initialOpenCode={openClientCode}
               onClearInitialOpenCode={() => setOpenClientCode(null)}
               onSaveNotes={onSaveClientNotes}
@@ -524,6 +524,7 @@ export function CanvasStudioShell({
             <AdminSettingsView
               config={activeWorkspace.config}
               isSaasMode={Boolean(saasTenant)}
+              tenantSlug={saasTenant?.slug}
               allowCodeLength8={quotas ? quotas.allowCodeLength8 : true}
               allowCustomWhatsAppTemplates={quotas ? quotas.allowCustomWhatsAppTemplates : true}
               onOpenBilling={() => setActiveSection('facturacion')}

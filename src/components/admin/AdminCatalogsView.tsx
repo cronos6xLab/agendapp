@@ -495,7 +495,7 @@ export function AdminCatalogsView({
                 className="p-4 flex items-center justify-between gap-4 text-sm"
               >
                 <div>
-                  <p className="font-medium text-zinc-950 capitalize">
+                  <p className="font-medium text-zinc-950">
                     {formatDateES(ex.fecha)} · {ex.motivo}
                   </p>
                   <p className="text-xs text-zinc-500 mt-0.5">

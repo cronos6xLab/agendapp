@@ -190,3 +190,43 @@ test('guardarConfigSistema toggles correo_obligatorio and enforces validation on
   assert.equal(accepted.ok, true);
   assert.match(accepted.codigo_acceso!, /^CS-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
 });
+
+test('crearReserva rejects partially overlapping appointments (not just identical start times)', async () => {
+  resetDemoDatabase();
+  resetRateLimiterForTests();
+
+  const fecha = addDaysISO(getTodayISO(), 8);
+  // Book a 60-min service (srv-2) at 11:00 -> occupies 11:00-12:00
+  const first = await crearReserva({
+    nombre: 'Cliente Uno',
+    servicio_id: 'srv-2',
+    especialista_id: 'esp-2',
+    fecha,
+    hora: '11:00',
+    origen: 'publico',
+  });
+  assert.equal(first.ok, true);
+
+  // Attempting to book 11:30 for same specialist must fail due to [11:00, 12:00) overlap
+  const overlap = await crearReserva({
+    nombre: 'Cliente Dos',
+    servicio_id: 'srv-1',
+    especialista_id: 'esp-2',
+    fecha,
+    hora: '11:30',
+    origen: 'publico',
+  });
+  assert.equal(overlap.ok, false);
+
+  // Booking at 12:00 (adjacent, no overlap) must succeed
+  const adjacent = await crearReserva({
+    nombre: 'Cliente Tres',
+    servicio_id: 'srv-1',
+    especialista_id: 'esp-2',
+    fecha,
+    hora: '12:00',
+    origen: 'publico',
+  });
+  assert.equal(adjacent.ok, true);
+});
+

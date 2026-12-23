@@ -30,8 +30,6 @@ export function createSeedDatabase(today = getTodayISO()): DatabaseState {
       enmascarar_contacto_publico: true,
       correo_obligatorio: false,
       telefono_obligatorio: false,
-      modo_backend: 'demo',
-      sheets_webhook_url: '',
       admin_pin: '2026',
       plantillas_whatsapp: {
         confirmacion:

@@ -114,8 +114,6 @@ export interface ConfigSistema {
   enmascarar_contacto_publico: boolean;
   correo_obligatorio: boolean;
   telefono_obligatorio: boolean;
-  modo_backend: 'demo' | 'sheets';
-  sheets_webhook_url: string;
   admin_pin: string;
   plantillas_whatsapp: PlantillasWhatsApp;
 }

@@ -45,7 +45,7 @@ import {
   normalizeAccessCode,
   normalizePrefix,
 } from '../utils/accessCode';
-import { getTodayISO, isUpcomingReserva } from '../utils/calendar';
+import { getTodayISO, hasSlotConflict, isUpcomingReserva, OccupiedSlot } from '../utils/calendar';
 import {
   computeTrialEndsAt,
   evaluateTenantQuotas,
@@ -107,8 +107,6 @@ function tenantDocToConfig(t: RawTenantDoc): ConfigSistema {
     enmascarar_contacto_publico: Boolean(t.enmascarar_contacto_publico),
     correo_obligatorio: Boolean(t.correo_obligatorio),
     telefono_obligatorio: Boolean(t.telefono_obligatorio),
-    modo_backend: 'demo',
-    sheets_webhook_url: '',
     admin_pin: '',
     plantillas_whatsapp: t.plantillas_whatsapp || DEFAULT_PLANTILLAS,
   };
@@ -518,6 +516,37 @@ export async function crearReservaTenant(
     return { ok: false, error: 'Servicio o especialista no disponible.' };
   }
 
+  if (!payload.fecha || !payload.hora) {
+    return { ok: false, error: 'Selecciona una fecha y horario válidos.' };
+  }
+
+  // Query fresh slots for the requested date to prevent double-booking race conditions
+  const freshSlotsSnap = await getDocs(
+    query(
+      collection(db, 'tenants', tenantId, 'slots'),
+      where('fecha', '==', payload.fecha),
+      limit(100)
+    )
+  );
+  const freshOcupados: OccupiedSlot[] = freshSlotsSnap.docs
+    .map((d) => d.data() as OccupiedSlot & { activo?: boolean })
+    .filter((s) => s.activo !== false);
+
+  if (
+    hasSlotConflict({
+      fecha: payload.fecha,
+      hora: payload.hora,
+      duracionMin: servicio.duracion_min,
+      especialistaId: especialista.id,
+      ocupados: freshOcupados,
+    })
+  ) {
+    return {
+      ok: false,
+      error: 'Ese horario acaba de ser reservado. Por favor selecciona otro horario disponible.',
+    };
+  }
+
   const nombre = clamp(payload.nombre, 100);
   const telefono = clamp(payload.telefono || '', 32);
   const correo = clamp(payload.correo || '', 160);
@@ -681,6 +710,34 @@ export async function reagendarReservaTenant(
   payload: ReagendarReservaPayload,
   reservaActual: Reserva
 ): Promise<{ ok: boolean; error?: string }> {
+  // Verify the new slot does not overlap another active appointment on Firestore
+  const freshSlotsSnap = await getDocs(
+    query(
+      collection(db, 'tenants', tenantId, 'slots'),
+      where('fecha', '==', payload.nueva_fecha),
+      limit(100)
+    )
+  );
+  const freshOcupados: OccupiedSlot[] = freshSlotsSnap.docs
+    .map((d) => d.data() as OccupiedSlot & { activo?: boolean })
+    .filter((s) => s.activo !== false);
+
+  if (
+    hasSlotConflict({
+      fecha: payload.nueva_fecha,
+      hora: payload.nueva_hora,
+      duracionMin: reservaActual.duracion_min,
+      especialistaId: reservaActual.especialista_id,
+      ocupados: freshOcupados,
+      excludeCodigoCita: reservaActual.codigo_cita,
+    })
+  ) {
+    return {
+      ok: false,
+      error: 'El nuevo horario seleccionado ya está ocupado. Elige otro horario disponible.',
+    };
+  }
+
   const codigoAcceso = payload.codigo_acceso || reservaActual.codigo_acceso;
   const histId = `his-${Date.now()}`;
   const histItem: HistorialItem = {

@@ -229,7 +229,7 @@ export function MisReservasView({
             </p>
           </div>
 
-          {config.modo_backend === 'demo' && demoCodes && demoCodes.length > 0 && (
+          {demoCodes && demoCodes.length > 0 && (
             <div className="mt-6 pt-5 border-t border-zinc-100">
               <p className="text-xs text-zinc-500 mb-2.5">
                 Modo Demo Local activo — códigos de prueba disponibles:

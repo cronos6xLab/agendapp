@@ -28,7 +28,7 @@ import {
   normalizeAccessCode,
   normalizePrefix,
 } from '../utils/accessCode';
-import { getTodayISO, isUpcomingReserva } from '../utils/calendar';
+import { getTodayISO, hasSlotConflict, isUpcomingReserva } from '../utils/calendar';
 
 const DB_STORAGE_KEY = 'velvet_beauty_studio_db_v1';
 const CLIENT_SESSION_KEY = 'velvet_beauty_client_code_v1';
@@ -139,39 +139,12 @@ function verifyAdminPin(db: DatabaseState, pin?: string): boolean {
   return Boolean(pin && pin.trim() === db.config.admin_pin.trim());
 }
 
-async function postToSheetsWebhook<T>(
-  webhookUrl: string,
-  action: string,
-  payload: Record<string, unknown>
-): Promise<T> {
-  const response = await fetch(webhookUrl, {
-    method: 'POST',
-    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action, ...payload }),
-  });
-  if (!response.ok) {
-    throw new Error(`Error de red al conectar con Google Sheets (${response.status})`);
-  }
-  return (await response.json()) as T;
-}
-
-function isSheetsActive(db: DatabaseState): boolean {
-  return db.config.modo_backend === 'sheets' && Boolean(db.config.sheets_webhook_url.trim());
-}
-
 /**
  * Fetches public catalog (services, specialists, exceptions, busy slots & non-secret config).
  * Does NOT download Clientes, Reservas details, or Historial!
  */
 export async function getCatalogoPublico(): Promise<PublicCatalogResponse> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook<PublicCatalogResponse>(
-      db.config.sheets_webhook_url,
-      'getCatalogoPublico',
-      {}
-    );
-  }
 
   const { admin_pin: _omitted, ...publicConfig } = db.config;
   const ocupados = db.reservas
@@ -209,15 +182,7 @@ export async function loginPorCodigo(rawCode: string): Promise<LoginPorCodigoRes
   const db = loadLocalDb();
   const normalized = normalizeAccessCode(rawCode, db.config.prefijo_codigo);
 
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook<LoginPorCodigoResponse>(
-      db.config.sheets_webhook_url,
-      'loginPorCodigo',
-      { codigo_acceso: normalized }
-    );
-  }
-
-  // Rate-limit check (mirrors CacheService throttling in codigo.gs)
+  // Rate-limit check to prevent brute-force access code attempts
   const now = Date.now();
   failedLoginTimestamps = failedLoginTimestamps.filter((ts) => now - ts < FAILED_LOGIN_WINDOW_MS);
   if (failedLoginTimestamps.length >= MAX_FAILED_ATTEMPTS) {
@@ -284,14 +249,6 @@ export async function loginPorCodigo(rawCode: string): Promise<LoginPorCodigoRes
 export async function crearReserva(payload: CrearReservaPayload): Promise<CrearReservaResponse> {
   const db = loadLocalDb();
 
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook<CrearReservaResponse>(
-      db.config.sheets_webhook_url,
-      'crearReserva',
-      payload as unknown as Record<string, unknown>
-    );
-  }
-
   const nombre = (payload.nombre || '').trim();
   const telefono = (payload.telefono || '').trim();
   const correo = (payload.correo || '').trim();
@@ -315,18 +272,28 @@ export async function crearReserva(payload: CrearReservaPayload): Promise<CrearR
     return { ok: false, error: 'Selecciona una fecha y horario válidos.' };
   }
 
-  // Verify slot isn't already taken by an active appointment
-  const conflict = db.reservas.find(
-    (r) =>
-      r.estado !== 'cancelada' &&
-      r.fecha === payload.fecha &&
-      r.hora === payload.hora &&
-      r.especialista_id === especialista.id
-  );
-  if (conflict) {
+  // Verify slot doesn't overlap any active appointment for this specialist
+  const activeOcupados = db.reservas
+    .filter((r) => r.estado !== 'cancelada')
+    .map((r) => ({
+      fecha: r.fecha,
+      hora: r.hora,
+      duracion_min: r.duracion_min,
+      especialista_id: r.especialista_id,
+      codigo_cita: r.codigo_cita,
+    }));
+  if (
+    hasSlotConflict({
+      fecha: payload.fecha,
+      hora: payload.hora,
+      duracionMin: servicio.duracion_min,
+      especialistaId: especialista.id,
+      ocupados: activeOcupados,
+    })
+  ) {
     return {
       ok: false,
-      error: 'Ese horario acaba de ser reservado. Por favor elige otro horario disponible.',
+      error: 'Ese horario acaba de ser reservado o se empalma con otra cita. Por favor elige otro horario disponible.',
     };
   }
 
@@ -419,14 +386,6 @@ export async function reagendarReserva(
   payload: ReagendarReservaPayload
 ): Promise<{ ok: boolean; error?: string; reserva?: Reserva }> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(
-      db.config.sheets_webhook_url,
-      'reagendarReserva',
-      payload as unknown as Record<string, unknown>
-    );
-  }
-
   const reserva = db.reservas.find((r) => r.codigo_cita === payload.codigo_cita);
   if (!reserva) {
     return { ok: false, error: 'No se encontró la reserva solicitada.' };
@@ -444,16 +403,26 @@ export async function reagendarReserva(
     };
   }
 
-  const conflict = db.reservas.find(
-    (r) =>
-      r.codigo_cita !== reserva.codigo_cita &&
-      r.estado !== 'cancelada' &&
-      r.fecha === payload.nueva_fecha &&
-      r.hora === payload.nueva_hora &&
-      r.especialista_id === reserva.especialista_id
-  );
-  if (conflict) {
-    return { ok: false, error: 'El nuevo horario seleccionado ya está ocupado.' };
+  const activeOcupados = db.reservas
+    .filter((r) => r.estado !== 'cancelada')
+    .map((r) => ({
+      fecha: r.fecha,
+      hora: r.hora,
+      duracion_min: r.duracion_min,
+      especialista_id: r.especialista_id,
+      codigo_cita: r.codigo_cita,
+    }));
+  if (
+    hasSlotConflict({
+      fecha: payload.nueva_fecha,
+      hora: payload.nueva_hora,
+      duracionMin: reserva.duracion_min,
+      especialistaId: reserva.especialista_id,
+      ocupados: activeOcupados,
+      excludeCodigoCita: reserva.codigo_cita,
+    })
+  ) {
+    return { ok: false, error: 'El nuevo horario seleccionado se empalma con otra cita ocupada.' };
   }
 
   const prevFecha = reserva.fecha;
@@ -496,14 +465,6 @@ export async function cancelarReserva(
   payload: CancelarReservaPayload
 ): Promise<{ ok: boolean; error?: string }> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(
-      db.config.sheets_webhook_url,
-      'cancelarReserva',
-      payload as unknown as Record<string, unknown>
-    );
-  }
-
   const reserva = db.reservas.find((r) => r.codigo_cita === payload.codigo_cita);
   if (!reserva) {
     return { ok: false, error: 'No se encontró la reserva solicitada.' };
@@ -553,11 +514,6 @@ export async function cancelarReserva(
 
 export async function verificarPinAdmin(adminPin: string): Promise<{ ok: boolean; error?: string }> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(db.config.sheets_webhook_url, 'verificarPinAdmin', {
-      admin_pin: adminPin,
-    });
-  }
   if (verifyAdminPin(db, adminPin)) {
     return { ok: true };
   }
@@ -568,11 +524,6 @@ export async function getAdminWorkspace(
   adminPin: string
 ): Promise<{ ok: boolean; error?: string; data?: DatabaseState }> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(db.config.sheets_webhook_url, 'getAdminWorkspace', {
-      admin_pin: adminPin,
-    });
-  }
   if (!verifyAdminPin(db, adminPin)) {
     return { ok: false, error: 'Acceso denegado: PIN de administrador inválido.' };
   }
@@ -583,11 +534,6 @@ export async function getClientes(
   adminPin: string
 ): Promise<{ ok: boolean; error?: string; clientes?: Cliente[] }> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(db.config.sheets_webhook_url, 'getClientes', {
-      admin_pin: adminPin,
-    });
-  }
   if (!verifyAdminPin(db, adminPin)) {
     return { ok: false, error: 'Acceso denegado: PIN de administrador inválido.' };
   }
@@ -601,9 +547,6 @@ export async function editarNotasCliente(params: {
   activo?: boolean;
 }): Promise<{ ok: boolean; error?: string; cliente?: Cliente }> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(db.config.sheets_webhook_url, 'editarNotasCliente', params);
-  }
   if (!verifyAdminPin(db, params.admin_pin)) {
     return { ok: false, error: 'Acceso denegado: PIN de administrador inválido.' };
   }
@@ -624,9 +567,6 @@ export async function regenerarCodigoCliente(params: {
   codigo_acceso_actual: string;
 }): Promise<RegenerarCodigoResponse> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(db.config.sheets_webhook_url, 'regenerarCodigoCliente', params);
-  }
   if (!verifyAdminPin(db, params.admin_pin)) {
     return { ok: false, error: 'Acceso denegado: PIN de administrador inválido.' };
   }
@@ -683,9 +623,6 @@ export async function actualizarEstadoReserva(params: {
   nuevo_estado: EstadoReserva;
 }): Promise<{ ok: boolean; error?: string; reserva?: Reserva }> {
   const db = loadLocalDb();
-  if (isSheetsActive(db)) {
-    return postToSheetsWebhook(db.config.sheets_webhook_url, 'actualizarEstadoReserva', params);
-  }
   if (!verifyAdminPin(db, params.admin_pin)) {
     return { ok: false, error: 'Acceso denegado: PIN de administrador inválido.' };
   }
@@ -748,17 +685,6 @@ export async function guardarConfigSistema(params: {
 
   db.config = merged;
   saveLocalDb(db);
-
-  if (isSheetsActive(db)) {
-    try {
-      await postToSheetsWebhook(db.config.sheets_webhook_url, 'guardarConfig', {
-        admin_pin: params.admin_pin,
-        config: merged,
-      });
-    } catch {
-      // Keep local config saved even if remote webhook is unreachable during configuration
-    }
-  }
 
   return { ok: true, config: merged };
 }

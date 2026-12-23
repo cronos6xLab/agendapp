@@ -83,7 +83,33 @@ export interface OccupiedSlot {
 }
 
 /**
+ * Checks whether a candidate appointment interval [hora, hora + duracionMin) overlaps
+ * any existing occupied slot for the same specialist on the same date.
+ */
+export function hasSlotConflict(params: {
+  fecha: string;
+  hora: string;
+  duracionMin: number;
+  especialistaId: string;
+  ocupados: OccupiedSlot[];
+  excludeCodigoCita?: string;
+}): boolean {
+  const { fecha, hora, duracionMin, especialistaId, ocupados, excludeCodigoCita } = params;
+  const start = parseTimeToMinutes(hora);
+  const end = start + Math.max(15, duracionMin || 45);
+
+  return ocupados.some((o) => {
+    if (o.fecha !== fecha || o.especialista_id !== especialistaId) return false;
+    if (excludeCodigoCita && o.codigo_cita === excludeCodigoCita) return false;
+    const busyStart = parseTimeToMinutes(o.hora);
+    const busyEnd = busyStart + Math.max(15, o.duracion_min || 45);
+    return start < busyEnd && end > busyStart;
+  });
+}
+
+/**
  * Computes available 30-min start slots for a given date, specialist, and service duration.
+ * Automatically filters out already-elapsed times when booking for today.
  */
 export function getAvailableTimeSlots(params: {
   fecha: string;
@@ -92,8 +118,17 @@ export function getAvailableTimeSlots(params: {
   ocupados: OccupiedSlot[];
   excepciones: Excepcion[];
   excludeCodigoCita?: string;
+  nowMinutes?: number;
 }): string[] {
-  const { fecha, especialista, duracionMin, ocupados, excepciones, excludeCodigoCita } = params;
+  const {
+    fecha,
+    especialista,
+    duracionMin,
+    ocupados,
+    excepciones,
+    excludeCodigoCita,
+    nowMinutes,
+  } = params;
   if (!fecha || !especialista.activo) return [];
 
   const [y, m, d] = fecha.split('-').map(Number);
@@ -119,6 +154,17 @@ export function getAvailableTimeSlots(params: {
     return [];
   }
 
+  // Prevent booking times that have already passed today (with 15-min lead buffer)
+  let minAllowedStart = -1;
+  if (fecha === getTodayISO()) {
+    if (typeof nowMinutes === 'number') {
+      minAllowedStart = nowMinutes + 15;
+    } else {
+      const now = new Date();
+      minAllowedStart = now.getHours() * 60 + now.getMinutes() + 15;
+    }
+  }
+
   const busyIntervals = ocupados
     .filter(
       (o) =>
@@ -133,6 +179,7 @@ export function getAvailableTimeSlots(params: {
 
   const slots: string[] = [];
   for (let t = startMin; t + duracionMin <= endMin; t += 30) {
+    if (minAllowedStart >= 0 && t < minAllowedStart) continue;
     const slotEnd = t + duracionMin;
     const overlaps = busyIntervals.some((b) => t < b.end && slotEnd > b.start);
     if (!overlaps) {
@@ -180,14 +227,20 @@ export function generateICSContent(
   const escapeICS = (text: string) =>
     text.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
 
+  const safeSlug =
+    nombreNegocio
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '')
+      .slice(0, 32) || 'canvasstudio';
+
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Velvet Beauty Studio//Sistema de Citas//ES',
+    `PRODID:-//${escapeICS(nombreNegocio)}//Canvas Studio Citas//ES`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
     'BEGIN:VEVENT',
-    `UID:${reserva.codigo_cita}@velvetbeauty.studio`,
+    `UID:${reserva.codigo_cita}@${safeSlug}.citas`,
     `DTSTAMP:${nowStamp}`,
     `DTSTART:${dtStart}`,
     `DTEND:${dtEnd}`,

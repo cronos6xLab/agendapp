@@ -646,7 +646,7 @@ export default function App() {
         saasTenant={activeSaasTenant}
         ownerEmail={firebaseUser?.email}
         adminPin={adminPin}
-        isDemoMode={catalog.config.modo_backend === 'demo'}
+        isDemoMode={!isSaas}
         pinError={adminPinError}
         initialSection={adminInitialSection}
         stripeStatus={stripeStatus}

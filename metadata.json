@@ -1,0 +1,6 @@
+{
+  "name": "Velvet Beauty — Sistema de Citas y Canvas Studio",
+  "description": "Portal público de reservas con acceso sin contraseña mediante Código de Acceso de Cliente y panel administrativo Canvas Studio compatible con Google Sheets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

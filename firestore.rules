@@ -1,0 +1,530 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // =========================================================================
+    // GLOBAL PRIMITIVES
+    // =========================================================================
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isPlatformAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'cronos6xlab@gmail.com';
+    }
+
+    function tenantDoc(tenantId) {
+      return get(/databases/$(database)/documents/tenants/$(tenantId));
+    }
+
+    function tenantExists(tenantId) {
+      return exists(/databases/$(database)/documents/tenants/$(tenantId));
+    }
+
+    function isTenantOwner(tenantId) {
+      return isVerifiedUser() && tenantExists(tenantId) && tenantDoc(tenantId).data.ownerId == request.auth.uid;
+    }
+
+    // =========================================================================
+    // VALIDATION BLUEPRINTS (Synced verbatim with firebase-blueprint.json)
+    // =========================================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'displayName', 'defaultTenantId', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid == request.auth.uid && isValidId(data.uid) &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!('defaultTenantId' in data) || (data.defaultTenantId is string && data.defaultTenantId.size() <= 60 && data.defaultTenantId.matches('^[a-z0-9\\-]*$'))) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidPlantillas(p) {
+      return p is map &&
+        p.keys().hasAll(['confirmacion', 'recordatorio', 'reagendado', 'envio_codigo']) &&
+        p.keys().hasOnly(['confirmacion', 'recordatorio', 'reagendado', 'envio_codigo']) &&
+        p.confirmacion is string && p.confirmacion.size() <= 1200 &&
+        p.recordatorio is string && p.recordatorio.size() <= 1200 &&
+        p.reagendado is string && p.reagendado.size() <= 1200 &&
+        p.envio_codigo is string && p.envio_codigo.size() <= 1200;
+    }
+
+    function isValidTenant(data, tenantId) {
+      return data.keys().hasAll([
+          'ownerId', 'slug', 'nombre_negocio', 'whatsapp_negocio', 'direccion',
+          'horario_general', 'moneda', 'prefijo_codigo', 'longitud_codigo',
+          'enmascarar_contacto_publico', 'correo_obligatorio', 'telefono_obligatorio',
+          'plantillas_whatsapp', 'plan', 'subscriptionStatus', 'trialEndsAt',
+          'activo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'slug', 'nombre_negocio', 'whatsapp_negocio', 'direccion',
+          'horario_general', 'moneda', 'prefijo_codigo', 'longitud_codigo',
+          'enmascarar_contacto_publico', 'correo_obligatorio', 'telefono_obligatorio',
+          'plantillas_whatsapp', 'plan', 'subscriptionStatus', 'trialEndsAt',
+          'currentPeriodEnd', 'activo', 'createdAt', 'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.slug is string && data.slug == tenantId && data.slug.size() >= 3 && data.slug.size() <= 50 && data.slug.matches('^[a-z0-9\\-]+$') &&
+        data.nombre_negocio is string && data.nombre_negocio.size() >= 2 && data.nombre_negocio.size() <= 100 &&
+        data.whatsapp_negocio is string && data.whatsapp_negocio.size() <= 30 &&
+        data.direccion is string && data.direccion.size() <= 200 &&
+        data.horario_general is string && data.horario_general.size() <= 100 &&
+        data.moneda is string && data.moneda.size() >= 1 && data.moneda.size() <= 10 &&
+        data.prefijo_codigo is string && data.prefijo_codigo.size() >= 2 && data.prefijo_codigo.size() <= 5 && data.prefijo_codigo.matches('^[A-Z]{2,4}-?$') &&
+        (data.longitud_codigo == 6 || data.longitud_codigo == 8) &&
+        data.enmascarar_contacto_publico is bool &&
+        data.correo_obligatorio is bool &&
+        data.telefono_obligatorio is bool &&
+        isValidPlantillas(data.plantillas_whatsapp) &&
+        data.plan in ['trial', 'pro_monthly', 'pro_annual'] &&
+        data.subscriptionStatus in ['trialing', 'active', 'past_due', 'canceled'] &&
+        data.trialEndsAt is string && data.trialEndsAt.size() <= 40 &&
+        (!('currentPeriodEnd' in data) || (data.currentPeriodEnd is string && data.currentPeriodEnd.size() <= 40)) &&
+        data.activo is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidBilling(data) {
+      return data.keys().hasAll(['ownerId', 'plan', 'status', 'trialEndsAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'ownerId', 'plan', 'status', 'stripeCustomerId', 'stripeSubscriptionId',
+          'lastCheckoutSessionId', 'trialEndsAt', 'currentPeriodEnd', 'updatedAt'
+        ]) &&
+        data.ownerId is string && isValidId(data.ownerId) &&
+        data.plan in ['trial', 'pro_monthly', 'pro_annual'] &&
+        data.status in ['trialing', 'active', 'past_due', 'canceled'] &&
+        (!('stripeCustomerId' in data) || (data.stripeCustomerId is string && data.stripeCustomerId.size() <= 100)) &&
+        (!('stripeSubscriptionId' in data) || (data.stripeSubscriptionId is string && data.stripeSubscriptionId.size() <= 100)) &&
+        (!('lastCheckoutSessionId' in data) || (data.lastCheckoutSessionId is string && data.lastCheckoutSessionId.size() <= 140)) &&
+        data.trialEndsAt is string && data.trialEndsAt.size() <= 40 &&
+        (!('currentPeriodEnd' in data) || (data.currentPeriodEnd is string && data.currentPeriodEnd.size() <= 40)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidServicio(data, serviceId) {
+      return data.keys().hasAll(['id', 'nombre', 'categoria', 'duracion_min', 'precio', 'descripcion', 'activo']) &&
+        data.keys().hasOnly(['id', 'nombre', 'categoria', 'duracion_min', 'precio', 'descripcion', 'activo']) &&
+        data.id is string && data.id == serviceId && isValidId(data.id) &&
+        data.nombre is string && data.nombre.size() >= 2 && data.nombre.size() <= 100 &&
+        data.categoria is string && data.categoria.size() >= 1 && data.categoria.size() <= 50 &&
+        data.duracion_min is number && data.duracion_min >= 5 && data.duracion_min <= 480 &&
+        data.precio is number && data.precio >= 0 && data.precio <= 500000 &&
+        data.descripcion is string && data.descripcion.size() <= 300 &&
+        data.activo is bool;
+    }
+
+    function isValidEspecialista(data, specialistId) {
+      return data.keys().hasAll(['id', 'nombre', 'especialidad', 'horario_inicio', 'horario_fin', 'dias_laborales', 'activo']) &&
+        data.keys().hasOnly(['id', 'nombre', 'especialidad', 'horario_inicio', 'horario_fin', 'dias_laborales', 'activo']) &&
+        data.id is string && data.id == specialistId && isValidId(data.id) &&
+        data.nombre is string && data.nombre.size() >= 2 && data.nombre.size() <= 100 &&
+        data.especialidad is string && data.especialidad.size() <= 100 &&
+        data.horario_inicio is string && data.horario_inicio.size() == 5 &&
+        data.horario_fin is string && data.horario_fin.size() == 5 &&
+        data.dias_laborales is list && data.dias_laborales.size() >= 1 && data.dias_laborales.size() <= 7 &&
+        data.dias_laborales[0] is number &&
+        data.dias_laborales.hasOnly([0, 1, 2, 3, 4, 5, 6]) &&
+        data.activo is bool;
+    }
+
+    function isValidExcepcion(data, excepcionId) {
+      return data.keys().hasAll(['id', 'fecha', 'especialista_id', 'motivo', 'tipo']) &&
+        data.keys().hasOnly(['id', 'fecha', 'especialista_id', 'motivo', 'tipo', 'hora_inicio', 'hora_fin']) &&
+        data.id is string && data.id == excepcionId && isValidId(data.id) &&
+        data.fecha is string && data.fecha.size() == 10 &&
+        data.especialista_id is string && data.especialista_id.size() <= 64 &&
+        data.motivo is string && data.motivo.size() >= 1 && data.motivo.size() <= 160 &&
+        data.tipo in ['bloqueo_dia', 'horario_especial'] &&
+        (!('hora_inicio' in data) || (data.hora_inicio is string && data.hora_inicio.size() <= 5)) &&
+        (!('hora_fin' in data) || (data.hora_fin is string && data.hora_fin.size() <= 5));
+    }
+
+    function isValidSlot(data) {
+      return data.keys().hasAll(['codigo_cita', 'fecha', 'hora', 'duracion_min', 'especialista_id', 'activo']) &&
+        data.keys().hasOnly(['codigo_cita', 'fecha', 'hora', 'duracion_min', 'especialista_id', 'activo']) &&
+        data.codigo_cita is string && data.codigo_cita.size() >= 2 && data.codigo_cita.size() <= 20 &&
+        data.fecha is string && data.fecha.size() == 10 &&
+        data.hora is string && data.hora.size() == 5 &&
+        data.duracion_min is number && data.duracion_min >= 5 && data.duracion_min <= 480 &&
+        data.especialista_id is string && data.especialista_id.size() >= 1 && data.especialista_id.size() <= 64 &&
+        data.activo is bool;
+    }
+
+    function isValidClientePrivado(data, codigoAcceso) {
+      return data.keys().hasAll([
+          'codigo_acceso', 'nombre', 'telefono', 'correo',
+          'fecha_registro', 'ultima_visita', 'total_citas', 'notas_internas', 'activo'
+        ]) &&
+        data.keys().hasOnly([
+          'codigo_acceso', 'nombre', 'telefono', 'correo',
+          'fecha_registro', 'ultima_visita', 'total_citas', 'notas_internas', 'activo'
+        ]) &&
+        data.codigo_acceso is string && data.codigo_acceso == codigoAcceso && data.codigo_acceso.size() >= 6 && data.codigo_acceso.size() <= 24 && data.codigo_acceso.matches('^[A-Z0-9\\-]+$') &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 100 &&
+        data.telefono is string && data.telefono.size() <= 32 &&
+        data.correo is string && data.correo.size() <= 160 &&
+        data.fecha_registro is string && data.fecha_registro.size() <= 10 &&
+        data.ultima_visita is string && data.ultima_visita.size() <= 10 &&
+        data.total_citas is number && data.total_citas >= 0 && data.total_citas <= 100000 &&
+        data.notas_internas is string && data.notas_internas.size() <= 1000 &&
+        data.activo is bool;
+    }
+
+    function isValidAccesoPublico(data, codigoAcceso) {
+      return data.keys().hasAll([
+          'codigo_acceso', 'nombre', 'telefono_enmascarado', 'correo_enmascarado',
+          'fecha_registro', 'ultima_visita', 'total_citas', 'activo'
+        ]) &&
+        data.keys().hasOnly([
+          'codigo_acceso', 'nombre', 'telefono_enmascarado', 'correo_enmascarado',
+          'fecha_registro', 'ultima_visita', 'total_citas', 'activo'
+        ]) &&
+        data.codigo_acceso is string && data.codigo_acceso == codigoAcceso && data.codigo_acceso.size() >= 6 && data.codigo_acceso.size() <= 24 && data.codigo_acceso.matches('^[A-Z0-9\\-]+$') &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 100 &&
+        data.telefono_enmascarado is string && data.telefono_enmascarado.size() <= 32 &&
+        data.correo_enmascarado is string && data.correo_enmascarado.size() <= 160 &&
+        data.fecha_registro is string && data.fecha_registro.size() <= 10 &&
+        data.ultima_visita is string && data.ultima_visita.size() <= 10 &&
+        data.total_citas is number && data.total_citas >= 0 && data.total_citas <= 100000 &&
+        data.activo is bool;
+    }
+
+    function isValidReserva(data, codigoCita) {
+      return data.keys().hasAll([
+          'codigo_cita', 'codigo_acceso', 'cliente_nombre', 'cliente_telefono', 'cliente_correo',
+          'servicio_id', 'servicio_nombre', 'duracion_min', 'precio',
+          'especialista_id', 'especialista_nombre', 'fecha', 'hora', 'estado', 'notas', 'creado_en'
+        ]) &&
+        data.keys().hasOnly([
+          'codigo_cita', 'codigo_acceso', 'cliente_nombre', 'cliente_telefono', 'cliente_correo',
+          'servicio_id', 'servicio_nombre', 'duracion_min', 'precio',
+          'especialista_id', 'especialista_nombre', 'fecha', 'hora', 'estado', 'notas', 'creado_en'
+        ]) &&
+        data.codigo_cita is string && data.codigo_cita == codigoCita && data.codigo_cita.size() >= 3 && data.codigo_cita.size() <= 20 &&
+        data.codigo_acceso is string && data.codigo_acceso.size() >= 6 && data.codigo_acceso.size() <= 24 && data.codigo_acceso.matches('^[A-Z0-9\\-]+$') &&
+        data.cliente_nombre is string && data.cliente_nombre.size() >= 1 && data.cliente_nombre.size() <= 100 &&
+        data.cliente_telefono is string && data.cliente_telefono.size() <= 32 &&
+        data.cliente_correo is string && data.cliente_correo.size() <= 160 &&
+        data.servicio_id is string && data.servicio_id.size() >= 1 && data.servicio_id.size() <= 64 &&
+        data.servicio_nombre is string && data.servicio_nombre.size() >= 1 && data.servicio_nombre.size() <= 100 &&
+        data.duracion_min is number && data.duracion_min >= 5 && data.duracion_min <= 480 &&
+        data.precio is number && data.precio >= 0 && data.precio <= 500000 &&
+        data.especialista_id is string && data.especialista_id.size() >= 1 && data.especialista_id.size() <= 64 &&
+        data.especialista_nombre is string && data.especialista_nombre.size() >= 1 && data.especialista_nombre.size() <= 100 &&
+        data.fecha is string && data.fecha.size() == 10 &&
+        data.hora is string && data.hora.size() == 5 &&
+        data.estado in ['confirmada', 'pendiente', 'reagendada', 'completada', 'finalizada_auto', 'cancelada'] &&
+        data.notas is string && data.notas.size() <= 500 &&
+        data.creado_en is string && data.creado_en.size() <= 40;
+    }
+
+    function isValidHistorial(data, historialId) {
+      return data.keys().hasAll([
+          'id', 'codigo_cita', 'codigo_acceso', 'cliente_nombre', 'servicio_nombre',
+          'especialista_nombre', 'fecha', 'hora', 'precio', 'estado', 'evento', 'detalle', 'registrado_en'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'codigo_cita', 'codigo_acceso', 'cliente_nombre', 'servicio_nombre',
+          'especialista_nombre', 'fecha', 'hora', 'precio', 'estado', 'evento', 'detalle', 'registrado_en'
+        ]) &&
+        data.id is string && data.id == historialId && isValidId(data.id) &&
+        data.codigo_cita is string && data.codigo_cita.size() >= 3 && data.codigo_cita.size() <= 20 &&
+        data.codigo_acceso is string && data.codigo_acceso.size() >= 6 && data.codigo_acceso.size() <= 24 &&
+        data.cliente_nombre is string && data.cliente_nombre.size() >= 1 && data.cliente_nombre.size() <= 100 &&
+        data.servicio_nombre is string && data.servicio_nombre.size() >= 1 && data.servicio_nombre.size() <= 100 &&
+        data.especialista_nombre is string && data.especialista_nombre.size() >= 1 && data.especialista_nombre.size() <= 100 &&
+        data.fecha is string && data.fecha.size() == 10 &&
+        data.hora is string && data.hora.size() == 5 &&
+        data.precio is number && data.precio >= 0 && data.precio <= 500000 &&
+        data.estado in ['confirmada', 'pendiente', 'reagendada', 'completada', 'finalizada_auto', 'cancelada'] &&
+        data.evento in ['completada', 'finalizada_auto', 'cancelada', 'reagendada', 'creada'] &&
+        data.detalle is string && data.detalle.size() <= 300 &&
+        data.registrado_en is string && data.registrado_en.size() <= 40;
+    }
+
+    // =========================================================================
+    // 1. PRIVATE SAAS OWNER PROFILES (/users/{userId})
+    // =========================================================================
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isPlatformAdmin());
+      allow list: if isPlatformAdmin();
+      allow create: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser() && isValidId(userId) && request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'defaultTenantId', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // =========================================================================
+    // 2. MULTI-TENANT WORKSPACES (/tenants/{tenantId})
+    // =========================================================================
+    match /tenants/{tenantId} {
+      // Exact storefront lookup by slug (contains NO PII or Stripe secrets)
+      allow get: if isValidId(tenantId);
+      // Owners may ONLY list their own tenants
+      allow list: if isVerifiedUser() && (resource.data.ownerId == request.auth.uid || isPlatformAdmin());
+
+      allow create: if isVerifiedUser() && isValidId(tenantId) &&
+        isValidTenant(incoming(), tenantId) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().plan == 'trial' &&
+        incoming().subscriptionStatus == 'trialing' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() && isValidId(tenantId) &&
+        isValidTenant(incoming(), tenantId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().slug == existing().slug &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          isPlatformAdmin() ||
+          (
+            existing().ownerId == request.auth.uid && (
+              // Action 1: Update Studio Configuration & Templates
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'nombre_negocio', 'whatsapp_negocio', 'direccion', 'horario_general', 'moneda',
+                'prefijo_codigo', 'longitud_codigo', 'enmascarar_contacto_publico',
+                'correo_obligatorio', 'telefono_obligatorio', 'plantillas_whatsapp', 'activo', 'updatedAt'
+              ]) ||
+              // Action 2: Sync Verified Stripe Subscription Plan
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'plan', 'subscriptionStatus', 'currentPeriodEnd', 'updatedAt'
+              ])
+            )
+          )
+        );
+
+      allow delete: if isPlatformAdmin();
+
+      // -----------------------------------------------------------------------
+      // 2a. Private Billing Doc (/tenants/{tenantId}/billing/{billingId})
+      // -----------------------------------------------------------------------
+      match /billing/{billingId} {
+        allow get: if isValidId(billingId) && (isTenantOwner(tenantId) || isPlatformAdmin());
+        allow list: if isTenantOwner(tenantId) || isPlatformAdmin();
+        allow create: if isValidId(billingId) && isTenantOwner(tenantId) &&
+          isValidBilling(incoming()) &&
+          incoming().ownerId == request.auth.uid &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(billingId) && isTenantOwner(tenantId) &&
+          isValidBilling(incoming()) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'plan', 'status', 'stripeCustomerId', 'stripeSubscriptionId',
+            'lastCheckoutSessionId', 'currentPeriodEnd', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // -----------------------------------------------------------------------
+      // 2b. Public Catalog: Servicios, Especialistas, Excepciones
+      // -----------------------------------------------------------------------
+      match /servicios/{serviceId} {
+        allow get: if isValidId(serviceId) && tenantExists(tenantId);
+        allow list: if tenantExists(tenantId);
+        allow create: if isValidId(serviceId) && isValidServicio(incoming(), serviceId) && isTenantOwner(tenantId);
+        allow update: if isValidId(serviceId) && isValidServicio(incoming(), serviceId) && isTenantOwner(tenantId) &&
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'categoria', 'duracion_min', 'precio', 'descripcion', 'activo']);
+        allow delete: if isValidId(serviceId) && isTenantOwner(tenantId);
+      }
+
+      match /especialistas/{specialistId} {
+        allow get: if isValidId(specialistId) && tenantExists(tenantId);
+        allow list: if tenantExists(tenantId);
+        allow create: if isValidId(specialistId) && isValidEspecialista(incoming(), specialistId) && isTenantOwner(tenantId);
+        allow update: if isValidId(specialistId) && isValidEspecialista(incoming(), specialistId) && isTenantOwner(tenantId) &&
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'especialidad', 'horario_inicio', 'horario_fin', 'dias_laborales', 'activo']);
+        allow delete: if isValidId(specialistId) && isTenantOwner(tenantId);
+      }
+
+      match /excepciones/{excepcionId} {
+        allow get: if isValidId(excepcionId) && tenantExists(tenantId);
+        allow list: if tenantExists(tenantId);
+        allow create: if isValidId(excepcionId) && isValidExcepcion(incoming(), excepcionId) && isTenantOwner(tenantId);
+        allow update: if isValidId(excepcionId) && isValidExcepcion(incoming(), excepcionId) && isTenantOwner(tenantId) &&
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'especialista_id', 'motivo', 'tipo', 'hora_inicio', 'hora_fin']);
+        allow delete: if isValidId(excepcionId) && isTenantOwner(tenantId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 2c. PII-Free Availability Slots (/tenants/{tenantId}/slots/{slotId})
+      // -----------------------------------------------------------------------
+      match /slots/{slotId} {
+        allow get: if isValidId(slotId) && tenantExists(tenantId);
+        allow list: if tenantExists(tenantId);
+        allow create: if isValidId(slotId) && isValidSlot(incoming()) && tenantExists(tenantId);
+        allow update: if isValidId(slotId) && isValidSlot(incoming()) && tenantExists(tenantId) &&
+          incoming().codigo_cita == existing().codigo_cita &&
+          (
+            isTenantOwner(tenantId) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'activo'])
+          );
+        allow delete: if isValidId(slotId) && isTenantOwner(tenantId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 2d. Private Client Directory (Owner-only READ/DELETE, PII Isolated)
+      // -----------------------------------------------------------------------
+      match /clientes/{codigoAcceso} {
+        allow get: if isValidId(codigoAcceso) && (isTenantOwner(tenantId) || isPlatformAdmin());
+        allow list: if isTenantOwner(tenantId) || isPlatformAdmin();
+        allow create: if isValidId(codigoAcceso) && isValidClientePrivado(incoming(), codigoAcceso) && tenantExists(tenantId);
+        allow update: if isValidId(codigoAcceso) && isValidClientePrivado(incoming(), codigoAcceso) &&
+          incoming().codigo_acceso == existing().codigo_acceso &&
+          incoming().fecha_registro == existing().fecha_registro &&
+          (
+            // Action 1: Tenant Owner edits notes / active / contact
+            (isTenantOwner(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'nombre', 'telefono', 'correo', 'ultima_visita', 'total_citas', 'notas_internas', 'activo'
+            ])) ||
+            // Action 2: Returning client books a new appointment (cannot read or alter notes/activo)
+            (tenantExists(tenantId) && existing().activo == true && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ultima_visita', 'total_citas'
+            ]))
+          );
+        allow delete: if isValidId(codigoAcceso) && isTenantOwner(tenantId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 2e. Private Reservations (Owner-only READ, Code-Verified Client Mutate)
+      // -----------------------------------------------------------------------
+      match /reservas/{codigoCita} {
+        allow get: if isValidId(codigoCita) && (isTenantOwner(tenantId) || isPlatformAdmin());
+        allow list: if isTenantOwner(tenantId) || isPlatformAdmin();
+        allow create: if isValidId(codigoCita) && isValidReserva(incoming(), codigoCita) &&
+          incoming().estado == 'confirmada' && tenantExists(tenantId);
+        allow update: if isValidId(codigoCita) && isValidReserva(incoming(), codigoCita) &&
+          incoming().codigo_cita == existing().codigo_cita &&
+          (
+            // Action 1: Tenant owner full operational control (including code regeneration migration)
+            (isTenantOwner(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'codigo_acceso', 'fecha', 'hora', 'estado', 'notas'
+            ])) ||
+            // Action 2: Client reschedules own non-terminal booking (requires matching codigo_acceso)
+            (
+              tenantExists(tenantId) &&
+              incoming().codigo_acceso == existing().codigo_acceso &&
+              !(existing().estado in ['completada', 'finalizada_auto', 'cancelada']) &&
+              incoming().estado == 'reagendada' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'estado'])
+            ) ||
+            // Action 3: Client cancels own non-terminal booking (requires matching codigo_acceso)
+            (
+              tenantExists(tenantId) &&
+              incoming().codigo_acceso == existing().codigo_acceso &&
+              !(existing().estado in ['completada', 'finalizada_auto', 'cancelada']) &&
+              incoming().estado == 'cancelada' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['estado'])
+            )
+          );
+        allow delete: if isValidId(codigoCita) && isTenantOwner(tenantId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 2f. Private History Log (Owner-only READ)
+      // -----------------------------------------------------------------------
+      match /historial/{historialId} {
+        allow get: if isValidId(historialId) && (isTenantOwner(tenantId) || isPlatformAdmin());
+        allow list: if isTenantOwner(tenantId) || isPlatformAdmin();
+        allow create: if isValidId(historialId) && isValidHistorial(incoming(), historialId) && tenantExists(tenantId);
+        allow update: if isValidId(historialId) && isValidHistorial(incoming(), historialId) && isTenantOwner(tenantId) &&
+          incoming().id == existing().id &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['codigo_acceso']);
+        allow delete: if isValidId(historialId) && isTenantOwner(tenantId);
+      }
+
+      // -----------------------------------------------------------------------
+      // 2g. Passwordless Client Access Portal (Exact-Get Masked Profile)
+      //     NO list allowed publicly; only caller who knows exact codigoAcceso!
+      // -----------------------------------------------------------------------
+      match /accesoPublico/{codigoAcceso} {
+        allow get: if isValidId(codigoAcceso) && tenantExists(tenantId);
+        allow list: if isTenantOwner(tenantId) || isPlatformAdmin();
+        allow create: if isValidId(codigoAcceso) && isValidAccesoPublico(incoming(), codigoAcceso) && tenantExists(tenantId);
+        allow update: if isValidId(codigoAcceso) && isValidAccesoPublico(incoming(), codigoAcceso) &&
+          incoming().codigo_acceso == existing().codigo_acceso &&
+          (
+            (isTenantOwner(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly([
+              'nombre', 'telefono_enmascarado', 'correo_enmascarado', 'ultima_visita', 'total_citas', 'activo'
+            ])) ||
+            (tenantExists(tenantId) && existing().activo == true && incoming().diff(existing()).affectedKeys().hasOnly([
+              'ultima_visita', 'total_citas'
+            ]))
+          );
+        allow delete: if isValidId(codigoAcceso) && isTenantOwner(tenantId);
+
+        // Client's own masked appointments scoped under secret codigoAcceso
+        match /citas/{codigoCita} {
+          allow get: if isValidId(codigoAcceso) && isValidId(codigoCita) && tenantExists(tenantId);
+          allow list: if isValidId(codigoAcceso) && tenantExists(tenantId) && resource.data.codigo_acceso == codigoAcceso;
+          allow create: if isValidId(codigoAcceso) && isValidId(codigoCita) &&
+            isValidReserva(incoming(), codigoCita) &&
+            incoming().codigo_acceso == codigoAcceso &&
+            tenantExists(tenantId);
+          allow update: if isValidId(codigoAcceso) && isValidId(codigoCita) &&
+            isValidReserva(incoming(), codigoCita) &&
+            incoming().codigo_cita == existing().codigo_cita &&
+            incoming().codigo_acceso == codigoAcceso &&
+            (
+              (isTenantOwner(tenantId) && incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'estado', 'notas'])) ||
+              (
+                tenantExists(tenantId) &&
+                !(existing().estado in ['completada', 'finalizada_auto', 'cancelada']) &&
+                incoming().estado in ['reagendada', 'cancelada'] &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['fecha', 'hora', 'estado'])
+              )
+            );
+          allow delete: if isValidId(codigoAcceso) && isValidId(codigoCita) && isTenantOwner(tenantId);
+        }
+
+        // Client's own history scoped under secret codigoAcceso
+        match /historial/{historialId} {
+          allow get: if isValidId(codigoAcceso) && isValidId(historialId) && tenantExists(tenantId);
+          allow list: if isValidId(codigoAcceso) && tenantExists(tenantId) && resource.data.codigo_acceso == codigoAcceso;
+          allow create: if isValidId(codigoAcceso) && isValidId(historialId) &&
+            isValidHistorial(incoming(), historialId) &&
+            incoming().codigo_acceso == codigoAcceso &&
+            tenantExists(tenantId);
+          allow update: if false;
+          allow delete: if isValidId(codigoAcceso) && isValidId(historialId) && isTenantOwner(tenantId);
+        }
+      }
+    }
+  }
+}

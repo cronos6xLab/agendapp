@@ -1,0 +1,333 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private SaaS business owner profile mapped 1:1 with Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "defaultTenantId": { "type": "string", "maxLength": 60, "pattern": "^[a-z0-9\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "createdAt", "updatedAt"]
+    },
+    "Tenant": {
+      "title": "Tenant",
+      "description": "Multi-tenant business workspace storing public storefront configuration and plan status (no owner or client PII).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slug": { "type": "string", "minLength": 3, "maxLength": 50, "pattern": "^[a-z0-9\\-]+$" },
+        "nombre_negocio": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "whatsapp_negocio": { "type": "string", "maxLength": 30 },
+        "direccion": { "type": "string", "maxLength": 200 },
+        "horario_general": { "type": "string", "maxLength": 100 },
+        "moneda": { "type": "string", "maxLength": 10 },
+        "prefijo_codigo": { "type": "string", "minLength": 2, "maxLength": 5, "pattern": "^[A-Z]{2,4}-?$" },
+        "longitud_codigo": { "type": "number", "enum": [6, 8] },
+        "enmascarar_contacto_publico": { "type": "boolean" },
+        "correo_obligatorio": { "type": "boolean" },
+        "telefono_obligatorio": { "type": "boolean" },
+        "plantillas_whatsapp": { "type": "object" },
+        "plan": { "type": "string", "enum": ["trial", "pro_monthly", "pro_annual"] },
+        "subscriptionStatus": { "type": "string", "enum": ["trialing", "active", "past_due", "canceled"] },
+        "trialEndsAt": { "type": "string", "maxLength": 40 },
+        "currentPeriodEnd": { "type": "string", "maxLength": 40 },
+        "activo": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ownerId",
+        "slug",
+        "nombre_negocio",
+        "whatsapp_negocio",
+        "direccion",
+        "horario_general",
+        "moneda",
+        "prefijo_codigo",
+        "longitud_codigo",
+        "enmascarar_contacto_publico",
+        "correo_obligatorio",
+        "telefono_obligatorio",
+        "plantillas_whatsapp",
+        "plan",
+        "subscriptionStatus",
+        "trialEndsAt",
+        "activo",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TenantBilling": {
+      "title": "TenantBilling",
+      "description": "Private Stripe billing metadata accessible exclusively to the tenant owner.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "plan": { "type": "string", "enum": ["trial", "pro_monthly", "pro_annual"] },
+        "status": { "type": "string", "enum": ["trialing", "active", "past_due", "canceled"] },
+        "stripeCustomerId": { "type": "string", "maxLength": 100 },
+        "stripeSubscriptionId": { "type": "string", "maxLength": 100 },
+        "lastCheckoutSessionId": { "type": "string", "maxLength": 140 },
+        "trialEndsAt": { "type": "string", "maxLength": 40 },
+        "currentPeriodEnd": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "plan", "status", "trialEndsAt", "updatedAt"]
+    },
+    "Servicio": {
+      "title": "Servicio",
+      "description": "Publicly readable catalog service owned by a tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nombre": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "categoria": { "type": "string", "maxLength": 50 },
+        "duracion_min": { "type": "number" },
+        "precio": { "type": "number" },
+        "descripcion": { "type": "string", "maxLength": 300 },
+        "activo": { "type": "boolean" }
+      },
+      "required": ["id", "nombre", "categoria", "duracion_min", "precio", "descripcion", "activo"]
+    },
+    "Especialista": {
+      "title": "Especialista",
+      "description": "Publicly readable specialist schedule owned by a tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nombre": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "especialidad": { "type": "string", "maxLength": 100 },
+        "horario_inicio": { "type": "string", "maxLength": 5 },
+        "horario_fin": { "type": "string", "maxLength": 5 },
+        "dias_laborales": { "type": "array" },
+        "activo": { "type": "boolean" }
+      },
+      "required": ["id", "nombre", "especialidad", "horario_inicio", "horario_fin", "dias_laborales", "activo"]
+    },
+    "Excepcion": {
+      "title": "Excepcion",
+      "description": "Blocked date or special schedule exception for a tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fecha": { "type": "string", "maxLength": 10 },
+        "especialista_id": { "type": "string", "maxLength": 64 },
+        "motivo": { "type": "string", "maxLength": 160 },
+        "tipo": { "type": "string", "enum": ["bloqueo_dia", "horario_especial"] },
+        "hora_inicio": { "type": "string", "maxLength": 5 },
+        "hora_fin": { "type": "string", "maxLength": 5 }
+      },
+      "required": ["id", "fecha", "especialista_id", "motivo", "tipo"]
+    },
+    "SlotOcupado": {
+      "title": "SlotOcupado",
+      "description": "PII-free booked time slot document used for public availability checks.",
+      "type": "object",
+      "properties": {
+        "codigo_cita": { "type": "string", "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "fecha": { "type": "string", "maxLength": 10 },
+        "hora": { "type": "string", "maxLength": 5 },
+        "duracion_min": { "type": "number" },
+        "especialista_id": { "type": "string", "maxLength": 64 },
+        "activo": { "type": "boolean" }
+      },
+      "required": ["codigo_cita", "fecha", "hora", "duracion_min", "especialista_id", "activo"]
+    },
+    "ClientePrivado": {
+      "title": "ClientePrivado",
+      "description": "Full client profile with raw PII and internal notes; readable ONLY by tenant owner.",
+      "type": "object",
+      "properties": {
+        "codigo_acceso": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "nombre": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "telefono": { "type": "string", "maxLength": 32 },
+        "correo": { "type": "string", "maxLength": 160 },
+        "fecha_registro": { "type": "string", "maxLength": 10 },
+        "ultima_visita": { "type": "string", "maxLength": 10 },
+        "total_citas": { "type": "number" },
+        "notas_internas": { "type": "string", "maxLength": 1000 },
+        "activo": { "type": "boolean" }
+      },
+      "required": [
+        "codigo_acceso",
+        "nombre",
+        "telefono",
+        "correo",
+        "fecha_registro",
+        "ultima_visita",
+        "total_citas",
+        "notas_internas",
+        "activo"
+      ]
+    },
+    "ReservaPrivada": {
+      "title": "ReservaPrivada",
+      "description": "Full appointment record; readable ONLY by tenant owner, writable on public booking and code-verified reschedule/cancel.",
+      "type": "object",
+      "properties": {
+        "codigo_cita": { "type": "string", "maxLength": 20, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigo_acceso": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "cliente_nombre": { "type": "string", "maxLength": 100 },
+        "cliente_telefono": { "type": "string", "maxLength": 32 },
+        "cliente_correo": { "type": "string", "maxLength": 160 },
+        "servicio_id": { "type": "string", "maxLength": 64 },
+        "servicio_nombre": { "type": "string", "maxLength": 100 },
+        "duracion_min": { "type": "number" },
+        "precio": { "type": "number" },
+        "especialista_id": { "type": "string", "maxLength": 64 },
+        "especialista_nombre": { "type": "string", "maxLength": 100 },
+        "fecha": { "type": "string", "maxLength": 10 },
+        "hora": { "type": "string", "maxLength": 5 },
+        "estado": {
+          "type": "string",
+          "enum": ["confirmada", "pendiente", "reagendada", "completada", "finalizada_auto", "cancelada"]
+        },
+        "notas": { "type": "string", "maxLength": 500 },
+        "creado_en": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "codigo_cita",
+        "codigo_acceso",
+        "cliente_nombre",
+        "cliente_telefono",
+        "cliente_correo",
+        "servicio_id",
+        "servicio_nombre",
+        "duracion_min",
+        "precio",
+        "especialista_id",
+        "especialista_nombre",
+        "fecha",
+        "hora",
+        "estado",
+        "notas",
+        "creado_en"
+      ]
+    },
+    "HistorialItem": {
+      "title": "HistorialItem",
+      "description": "Audit log of completed, auto-finished, canceled, and rescheduled bookings.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "codigo_cita": { "type": "string", "maxLength": 20 },
+        "codigo_acceso": { "type": "string", "maxLength": 24 },
+        "cliente_nombre": { "type": "string", "maxLength": 100 },
+        "servicio_nombre": { "type": "string", "maxLength": 100 },
+        "especialista_nombre": { "type": "string", "maxLength": 100 },
+        "fecha": { "type": "string", "maxLength": 10 },
+        "hora": { "type": "string", "maxLength": 5 },
+        "precio": { "type": "number" },
+        "estado": {
+          "type": "string",
+          "enum": ["confirmada", "pendiente", "reagendada", "completada", "finalizada_auto", "cancelada"]
+        },
+        "evento": {
+          "type": "string",
+          "enum": ["completada", "finalizada_auto", "cancelada", "reagendada", "creada"]
+        },
+        "detalle": { "type": "string", "maxLength": 300 },
+        "registrado_en": { "type": "string", "maxLength": 40 }
+      },
+      "required": [
+        "id",
+        "codigo_cita",
+        "codigo_acceso",
+        "cliente_nombre",
+        "servicio_nombre",
+        "especialista_nombre",
+        "fecha",
+        "hora",
+        "precio",
+        "estado",
+        "evento",
+        "detalle",
+        "registrado_en"
+      ]
+    },
+    "AccesoPublico": {
+      "title": "AccesoPublico",
+      "description": "Public-safe masked client summary keyed by unguessable codigo_acceso (exact get only, no list, no raw PII or internal notes).",
+      "type": "object",
+      "properties": {
+        "codigo_acceso": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9\\-]+$" },
+        "nombre": { "type": "string", "maxLength": 100 },
+        "telefono_enmascarado": { "type": "string", "maxLength": 32 },
+        "correo_enmascarado": { "type": "string", "maxLength": 160 },
+        "fecha_registro": { "type": "string", "maxLength": 10 },
+        "ultima_visita": { "type": "string", "maxLength": 10 },
+        "total_citas": { "type": "number" },
+        "activo": { "type": "boolean" }
+      },
+      "required": [
+        "codigo_acceso",
+        "nombre",
+        "telefono_enmascarado",
+        "correo_enmascarado",
+        "fecha_registro",
+        "ultima_visita",
+        "total_citas",
+        "activo"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private SaaS owner user profiles keyed by Firebase Auth UID."
+    },
+    "/tenants/{tenantId}": {
+      "schema": { "$ref": "#/entities/Tenant" },
+      "description": "Multi-tenant business workspaces keyed by URL slug."
+    },
+    "/tenants/{tenantId}/billing/{billingId}": {
+      "schema": { "$ref": "#/entities/TenantBilling" },
+      "description": "Owner-only Stripe subscription and billing metadata."
+    },
+    "/tenants/{tenantId}/servicios/{serviceId}": {
+      "schema": { "$ref": "#/entities/Servicio" },
+      "description": "Catalog services for a specific business tenant."
+    },
+    "/tenants/{tenantId}/especialistas/{specialistId}": {
+      "schema": { "$ref": "#/entities/Especialista" },
+      "description": "Specialists and work schedules for a specific business tenant."
+    },
+    "/tenants/{tenantId}/excepciones/{excepcionId}": {
+      "schema": { "$ref": "#/entities/Excepcion" },
+      "description": "Schedule exceptions and blocked days for a specific business tenant."
+    },
+    "/tenants/{tenantId}/slots/{slotId}": {
+      "schema": { "$ref": "#/entities/SlotOcupado" },
+      "description": "PII-free booked time slots for public availability checking."
+    },
+    "/tenants/{tenantId}/clientes/{codigoAcceso}": {
+      "schema": { "$ref": "#/entities/ClientePrivado" },
+      "description": "Owner-only private client directory with raw contact info and internal notes."
+    },
+    "/tenants/{tenantId}/reservas/{codigoCita}": {
+      "schema": { "$ref": "#/entities/ReservaPrivada" },
+      "description": "Owner-only readable reservations with code-verified client reschedule/cancel."
+    },
+    "/tenants/{tenantId}/historial/{historialId}": {
+      "schema": { "$ref": "#/entities/HistorialItem" },
+      "description": "Owner-only readable historical booking events."
+    },
+    "/tenants/{tenantId}/accesoPublico/{codigoAcceso}": {
+      "schema": { "$ref": "#/entities/AccesoPublico" },
+      "description": "Exact-get masked client profile for passwordless Client Access Code login."
+    },
+    "/tenants/{tenantId}/accesoPublico/{codigoAcceso}/citas/{codigoCita}": {
+      "schema": { "$ref": "#/entities/ReservaPrivada" },
+      "description": "Masked client appointments scoped strictly under the client's secret codigo_acceso."
+    },
+    "/tenants/{tenantId}/accesoPublico/{codigoAcceso}/historial/{historialId}": {
+      "schema": { "$ref": "#/entities/HistorialItem" },
+      "description": "Client history scoped strictly under the client's secret codigo_acceso."
+    }
+  }
+}
